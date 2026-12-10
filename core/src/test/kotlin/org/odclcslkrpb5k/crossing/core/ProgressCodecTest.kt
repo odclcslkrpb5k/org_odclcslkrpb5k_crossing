@@ -133,6 +133,22 @@ class ProgressCodecTest :
             }
         }
 
+        "stars shown while crossing count each star once, as the land will keep them" {
+            checkAll(arbProgress, Arb.enum<Land>(), Arb.int(1, Land.CROSSINGS), Arb.long()) {
+                p,
+                land,
+                crossing,
+                seed ->
+                val level = Level.make(land, crossing, seed)
+                val all = level.starRows.toSet()
+                p.starsWith(level, emptySet()) shouldBe p.starsIn(land)
+                p.starsWith(level, all) shouldBe p.crossed(level, all).starsIn(land)
+                // Played again with every star already kept: taking them again adds nothing.
+                val kept = p.crossed(level, all)
+                kept.starsWith(level, all) shouldBe kept.starsIn(land)
+            }
+        }
+
         "stars taken on rows without one count for nothing" {
             checkAll(Arb.enum<Land>(), Arb.int(1, Land.CROSSINGS), Arb.set(Arb.int(0, 9), 0..10)) {
                 land,

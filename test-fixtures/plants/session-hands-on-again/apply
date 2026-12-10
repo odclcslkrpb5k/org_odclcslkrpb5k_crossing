@@ -1,0 +1,1 @@
+sed -i 's/^        if (handed) return w$/        if (false) return w/' core/src/main/kotlin/org/odclcslkrpb5k/crossing/core/Session.kt

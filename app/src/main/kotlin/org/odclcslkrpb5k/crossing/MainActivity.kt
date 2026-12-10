@@ -165,8 +165,7 @@ class MainActivity : Activity() {
     private fun start(land: Land, crossing: Int) {
         val chosen = Heroes.ALL[hero]
         game.hero = chosen
-        game.banked = progress.starsIn(land)
-        game.done = progress.of(land).done
+        game.progress = progress
         // The last crossing of a land not yet finished frees its creature.
         val frees = crossing == Land.CROSSINGS && !progress.of(land).finished
         game.freed = Heroes.freedBy(land)?.takeIf { frees }?.let { Heroes.ALL[it].sprite }

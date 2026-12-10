@@ -1,0 +1,1 @@
+sed -i 's/(star == player.col || star == over)/star == player.col/' core/src/main/kotlin/org/odclcslkrpb5k/crossing/core/World.kt

@@ -13,23 +13,23 @@ import org.odclcslkrpb5k.crossing.core.Ground
 import org.odclcslkrpb5k.crossing.core.Hero
 import org.odclcslkrpb5k.crossing.core.Heroes
 import org.odclcslkrpb5k.crossing.core.Move
+import org.odclcslkrpb5k.crossing.core.Progress
+import org.odclcslkrpb5k.crossing.core.Session
 import org.odclcslkrpb5k.crossing.core.Sprite
 import org.odclcslkrpb5k.crossing.core.Tones
 import org.odclcslkrpb5k.crossing.core.World
-import org.odclcslkrpb5k.crossing.core.eventSince
 
 /**
  * The playfield. Each display frame (Choreographer) runs as many fixed world ticks as the time
  * since the last frame holds, then draws once, so the game runs at the same speed at 60 or 90 Hz. A
- * tap hops forward; a swipe hops that way. A finished crossing is celebrated for a moment (longer,
- * with the freed creature, when it finishes a land), then [onFinished] hears of it, once, and the
- * screen waits for what comes next: another crossing ([start]) or the map.
+ * tap hops forward; a swipe hops that way. The crossing is a core [Session]: a finished crossing is
+ * celebrated for a moment (longer, with the freed creature, when it finishes a land), then
+ * [onFinished] hears of it, once; another crossing [start]ed from there plays at once.
  */
 class GameView(context: Context) :
     SurfaceView(context), SurfaceHolder.Callback, Choreographer.FrameCallback {
     private val painter = Painter()
     private val speaker = Speaker()
-    private val moves = ArrayDeque<Move>()
     private val slop = context.resources.displayMetrics.density * SLOP_DP
     private var surface = false
     private var running = false
@@ -40,25 +40,21 @@ class GameView(context: Context) :
     private var shownX = 0f
     private var shownRow = 0f
     private var bonksShown = 0
-    private var celebrated = 0L
     private var multi = false
     private var levelShown = 0
 
-    /** The finished crossing has been handed on; nothing more happens until [start]. */
-    private var handed = false
+    /** The crossing being played: the world lives there, never in a copy here. */
+    private var session: Session? = null
 
-    private var current: World? = null
-
-    /** The world being played, as of the last frame. */
+    /** The world being played, as of the last tick. */
     val world: World?
-        get() = current
+        get() = session?.world
 
     /** Starts playing [world], with her character shown where it stands. */
     fun start(world: World) {
-        current = world
-        celebrated = 0L
-        handed = false
-        moves.clear()
+        val s = session ?: Session(world).also { it.onFinished = { done -> onFinished(done) } }
+        s.start(world, finale = freed != null)
+        session = s
         snap(world)
     }
 
@@ -68,9 +64,8 @@ class GameView(context: Context) :
     /** Who she plays as: drawn as her, and heard when she hops. */
     var hero: Hero = Heroes.ALL.first()
 
-    /** Her stars in this land from before this crossing, and its crossings already finished. */
-    var banked: Int = 0
-    var done: Int = 0
+    /** Her progress before this crossing: its land's stars and stepping stones are shown. */
+    var progress: Progress = Progress()
 
     /** The creature this crossing frees, celebrated at its end; null for most crossings. */
     var freed: Sprite? = null
@@ -94,7 +89,7 @@ class GameView(context: Context) :
     fun pause() {
         running = false
         // Taps made while paused (around a picker, say) must not hop her once play resumes.
-        moves.clear()
+        session?.forget()
         Choreographer.getInstance().removeFrameCallback(this)
     }
 
@@ -113,27 +108,20 @@ class GameView(context: Context) :
     }
 
     override fun doFrame(frameTimeNanos: Long) {
-        val w = current
-        if (!running || !surface || w == null) return
+        val s = session
+        if (!running || !surface || s == null) return
         val elapsed = if (lastNanos == 0L) 0L else frameTimeNanos - lastNanos
         lastNanos = frameTimeNanos
         // A long stall (the app was in the background) is not played back as a burst of ticks.
         owed = (owed + elapsed).coerceAtMost(MAX_OWED_NANOS)
-        var next: World = w
-        while (owed >= TICK_NANOS) {
-            owed -= TICK_NANOS
-            val before = next
-            next = tick(next)
-            sound(before, next)
-        }
-        current = next
+        val ticks = (owed / TICK_NANOS).toInt()
+        owed -= ticks * TICK_NANOS
+        s.run(ticks) { event, _ -> sound(event) }
+        val next = s.world
         ease(next, elapsed)
         val canvas = holder.lockHardwareCanvas()
         if (canvas != null) {
-            val length = if (freed != null) FINALE_TICKS else CELEBRATE_TICKS
-            val celebrate =
-                if (celebrated == 0L) 0f
-                else ((next.tick - celebrated).toFloat() / length).coerceAtMost(1f)
+            val celebrate = s.celebration
             val frame =
                 Frame(
                     hero.sprite,
@@ -141,7 +129,11 @@ class GameView(context: Context) :
                     shownRow,
                     between(),
                     celebrate,
-                    LandShown(banked + next.taken.size, done, freed),
+                    LandShown(
+                        progress.starsWith(next.level, next.taken),
+                        progress.of(next.level.land).done,
+                        freed,
+                    ),
                 )
             painter.draw(canvas, next, frame)
             holder.unlockCanvasAndPost(canvas)
@@ -152,36 +144,22 @@ class GameView(context: Context) :
     /** How far, in seconds, the screen is past the last tick: movers are drawn there, smoothly. */
     private fun between(): Double = owed / NANOS_PER_SECOND
 
-    /** One sound for what a tick did (core [eventSince]). */
-    private fun sound(before: World, after: World) {
+    /** One sound for what a tick did (core [Event]). */
+    private fun sound(event: Event) {
         val tone =
-            when (after.eventSince(before)) {
+            when (event) {
                 Event.BONK -> Tones.BONK
                 Event.SAVED -> Tones.SAVED
                 Event.GOAL -> if (freed != null) Tones.LAND else Tones.GOAL
                 Event.STAR -> Tones.STAR
                 Event.GLIDE -> Tones.GLIDE
                 Event.HOP -> hero.hop
-                null -> null
             }
-        tone?.let(speaker::play)
+        speaker.play(tone)
     }
 
     /** The view is gone for good: its sounds are let go. */
     fun release() = speaker.release()
-
-    private fun tick(w: World): World {
-        if (!w.finished) return w.step(moves.removeFirstOrNull())
-        if (celebrated == 0L) celebrated = w.tick
-        val length = if (freed != null) FINALE_TICKS else CELEBRATE_TICKS
-        if (w.tick - celebrated < length) return w.step(null)
-        if (!handed) {
-            handed = true
-            moves.clear()
-            onFinished(w)
-        }
-        return w
-    }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
@@ -203,8 +181,8 @@ class GameView(context: Context) :
                             abs(dx) > abs(dy) -> if (dx > 0) Move.RIGHT else Move.LEFT
                             else -> if (dy > 0) Move.DOWN else Move.UP
                         }
-                    // A queue of two: a quick double tap hops twice; mashing does not pile up hops.
-                    if (moves.size < MAX_QUEUED) moves.addLast(move)
+                    // A quick double tap hops twice; mashing does not pile up hops.
+                    session?.ask(move)
                 }
             else -> Unit
         }
@@ -247,10 +225,7 @@ class GameView(context: Context) :
         private const val NANOS_PER_SECOND = 1e9
         private const val TICK_NANOS = (NANOS_PER_SECOND / World.RATE).toLong()
         private const val MAX_OWED_NANOS = TICK_NANOS * 6
-        private const val CELEBRATE_TICKS = World.RATE * 2L
-        private const val FINALE_TICKS = World.RATE * 4L
         private const val SLOP_DP = 24f
-        private const val MAX_QUEUED = 2
         private const val EASE = 18.0
         private const val HALF = 0.5f
     }

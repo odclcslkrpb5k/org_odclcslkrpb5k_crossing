@@ -57,6 +57,12 @@ data class Progress(
     fun starsIn(land: Land): Int = Integer.bitCount(of(land).stars)
 
     /**
+     * Her stars in [level]'s land counting those taken on it so far ([taken], rows): what the land
+     * will have once it is finished. A star she took on an earlier visit counts once, not again.
+     */
+    fun starsWith(level: Level, taken: Set<Int>): Int = crossed(level, taken).starsIn(level.land)
+
+    /**
      * Progress after finishing [level], having taken the stars in [taken] (rows) on the way: the
      * crossing counts as done (never undoing a later one), and its stars are kept for good.
      */

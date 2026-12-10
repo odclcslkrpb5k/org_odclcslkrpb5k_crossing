@@ -105,22 +105,27 @@ data class World(
         // Landing on land snaps to the nearest cell, so a hop off a log lands squarely.
         val ground = level.lanes[moved.row].ground
         var landed = if (ground == Ground.STREAM) moved else Player.at(moved.col, moved.row)
-        // A hop sideways onto ice slides one cell further, if there is room.
+        // A hop sideways onto ice slides one cell further, if there is room, over the cell it
+        // first lands on: a star there is taken on the way.
+        val over = landed.col
         if (ground == Ground.ICE && (move == Move.LEFT || move == Move.RIGHT)) {
             val slide = if (move == Move.LEFT) -1 else 1
             landed = Player.at((landed.col + slide).coerceIn(0, Board.COLS - 1), landed.row)
         }
         if (landed == player) return this
-        return copy(player = landed, hops = hops + 1).arrived()
+        return copy(player = landed, hops = hops + 1).arrived(over)
     }
 
-    /** A safe row the character reaches is its new checkpoint, and its star, if any, is taken. */
-    private fun arrived(): World {
+    /**
+     * A safe row the character reaches is its new checkpoint, and its star is taken if she lands on
+     * it or slides over it on the way (from column [over]).
+     */
+    private fun arrived(over: Int): World {
         val row = player.row
         val ground = level.lanes[row].ground
         if (ground != Ground.GRASS && ground != Ground.ICE) return this
         val star = level.stars[row]
-        val gets = star != null && star == player.col && row !in taken
+        val gets = star != null && (star == player.col || star == over) && row !in taken
         return copy(checkpoint = row, taken = if (gets) taken + row else taken)
     }
 

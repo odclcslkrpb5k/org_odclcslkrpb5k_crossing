@@ -175,6 +175,27 @@ class WorldTest :
             }
         }
 
+        "a slide on ice takes the star it slides over, as well as one it lands on" {
+            // An ice row whose star has room on both sides to slide past it.
+            val (level, row) =
+                (1..Land.CROSSINGS)
+                    .map { Level.make(Land.SNOW, it, SEED) }
+                    .flatMap { l -> l.stars.keys.map { l to it } }
+                    .first { (l, r) ->
+                        l.lanes[r].ground == Ground.ICE &&
+                            l.stars.getValue(r) in 1 until Board.COLS - 1
+                    }
+            val star = level.stars.getValue(row)
+            for ((from, move) in listOf(star - 1 to Move.RIGHT, star + 1 to Move.LEFT)) {
+                val start = World(level, player = Player.at(from, row))
+                val slid = start.step(move)
+                // Landed on the star's cell, then slid one past it.
+                slid.player.col shouldBe if (move == Move.RIGHT) star + 1 else star - 1
+                slid.taken shouldBe setOf(row)
+                slid.eventSince(start) shouldBe Event.STAR
+            }
+        }
+
         "each star is counted once, and only on its own cell" {
             checkAll(50, arbLevel, arbMoves) { level, moves ->
                 val worlds = play(World(level), moves)
@@ -183,7 +204,15 @@ class WorldTest :
                 }
                 worlds.zipWithNext().forEach { (before, after) ->
                     if (after.taken.size > before.taken.size) {
-                        after.player.col shouldBe level.stars.getValue(after.player.row)
+                        // On the star's cell, or (on ice) one cell past it, having slid over it.
+                        val star = level.stars.getValue(after.player.row)
+                        check(
+                            after.player.col == star ||
+                                (level.lanes[after.player.row].ground == Ground.ICE &&
+                                    kotlin.math.abs(after.player.col - star) == 1)
+                        ) {
+                            "a star taken away from its cell"
+                        }
                     }
                 }
             }
