@@ -1,0 +1,1 @@
+sed -i 's/ \&\& row !in taken \&\& row !in kept/ \&\& row !in taken/' core/src/main/kotlin/org/odclcslkrpb5k/crossing/core/World.kt

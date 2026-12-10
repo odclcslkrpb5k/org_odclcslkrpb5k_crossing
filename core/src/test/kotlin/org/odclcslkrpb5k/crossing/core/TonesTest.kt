@@ -1,6 +1,7 @@
 package org.odclcslkrpb5k.crossing.core
 
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.shouldBe
 import kotlin.math.abs
 
 class TonesTest :
@@ -16,6 +17,11 @@ class TonesTest :
                     "${t.name} would click"
                 }
             }
+        }
+
+        "a hop sound plays alone; every other sound can sound twice at once" {
+            for (h in Heroes.ALL) Tones.voices(h.hop) shouldBe 1
+            for (t in Tones.ALL - Heroes.ALL.map { it.hop }.toSet()) Tones.voices(t) shouldBe 2
         }
 
         "no sound jumps between samples, even where its notes meet" {

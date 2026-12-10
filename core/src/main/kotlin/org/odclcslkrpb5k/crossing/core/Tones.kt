@@ -80,6 +80,17 @@ object Tones {
     val ALL: List<Tone> =
         listOf(HOP, BOING, MEW, HOO, RUMBLE, WHOOSH, BONK, SAVED, GLIDE, STAR, GOAL, LAND)
 
+    /** The hop sounds: one a character. */
+    private val HOPS: Set<Tone> = setOf(HOP, BOING, MEW, HOO, RUMBLE, WHOOSH)
+
+    /**
+     * How many of [tone] may sound at once. A sound is never cut short (stopping a wave mid-cycle
+     * clicks), so a sound asked for while all its copies are sounding is skipped. A hop has one:
+     * quick hops let the last hop's sound finish rather than stutter over it. Every other sound has
+     * two, so a second star or bump straight after the first is still heard.
+     */
+    fun voices(tone: Tone): Int = if (tone in HOPS) 1 else 2
+
     /** A note of [seconds], sliding from [hertz] to [to] (the same: a steady note; 0: a rest). */
     private class Note(val hertz: Double, val seconds: Double, val to: Double = hertz)
 

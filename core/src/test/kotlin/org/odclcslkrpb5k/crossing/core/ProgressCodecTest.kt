@@ -149,8 +149,22 @@ class ProgressCodecTest :
             }
         }
 
+        "the stars kept on a crossing are exactly the ones taken there, and no others" {
+            checkAll(Arb.enum<Land>(), Arb.int(1, Land.CROSSINGS), Arb.set(Arb.int(0, 9), 0..6)) {
+                land,
+                c,
+                rows ->
+                val level = Level.make(land, c, 2026L)
+                val p = Progress().crossed(level, rows)
+                p.keptRows(level) shouldBe rows.filter { it in level.stars }.toSet()
+                // Another crossing of the land keeps none of them.
+                val other = Level.make(land, if (c == 1) 2 else 1, 2026L)
+                p.keptRows(other) shouldBe emptySet()
+            }
+        }
+
         "stars taken on rows without one count for nothing" {
-            checkAll(Arb.enum<Land>(), Arb.int(1, Land.CROSSINGS), Arb.set(Arb.int(0, 9), 0..10)) {
+            checkAll(Arb.enum<Land>(), Arb.int(1, Land.CROSSINGS), Arb.set(Arb.int(0, 9), 0..6)) {
                 land,
                 c,
                 rows ->

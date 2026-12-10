@@ -8,17 +8,31 @@ import org.odclcslkrpb5k.crossing.core.Tone
 import org.odclcslkrpb5k.crossing.core.Tones
 
 /**
- * Plays the game's [Tones], each from its own static track loaded once, so playing one is immediate
- * and allocates nothing. A sound that cannot be set up is logged and stays silent: the game never
+ * Plays the game's [Tones], each from static tracks loaded once ([Tones.voices] of them), so
+ * playing one is immediate and allocates nothing. A track still sounding is never stopped: cutting
+ * a wave mid-cycle clicks, and quick hops crackled. A sound asked for while every copy of it is
+ * sounding is skipped. A sound that cannot be set up is logged and stays silent: the game never
  * stops for its sounds. Main thread.
  */
 class Speaker {
-    private val tracks: Map<Tone, AudioTrack> =
-        Tones.ALL.mapNotNull { t -> load(t)?.let { t to it } }.toMap()
+    /** A track and its length: a static track's state stays "playing" after its last sample. */
+    private class Voice(val track: AudioTrack, val frames: Int) {
+        val sounding: Boolean
+            get() =
+                track.playState == AudioTrack.PLAYSTATE_PLAYING &&
+                    track.playbackHeadPosition < frames
+    }
+
+    private val voices: Map<Tone, List<Voice>> =
+        Tones.ALL.associateWith { t ->
+            List(Tones.voices(t)) { load(t) }.filterNotNull().map { Voice(it, t.samples.size) }
+        }
 
     fun play(tone: Tone) {
-        val track = tracks[tone] ?: return
+        val voice = voices[tone]?.firstOrNull { !it.sounding } ?: return
+        val track = voice.track
         try {
+            // Finished, not sounding: stopping it now cuts nothing.
             if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop()
             track.playbackHeadPosition = 0
             track.play()
@@ -28,7 +42,7 @@ class Speaker {
     }
 
     fun release() {
-        tracks.values.forEach { it.release() }
+        voices.values.flatten().forEach { it.track.release() }
     }
 
     private fun load(tone: Tone): AudioTrack? =

@@ -1,0 +1,1 @@
+sed -i 's/fun voices(tone: Tone): Int = if (tone in HOPS) 1 else 2/fun voices(tone: Tone): Int = 2/' core/src/main/kotlin/org/odclcslkrpb5k/crossing/core/Tones.kt

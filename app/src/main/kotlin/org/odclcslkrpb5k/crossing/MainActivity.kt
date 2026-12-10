@@ -169,7 +169,9 @@ class MainActivity : Activity() {
         // The last crossing of a land not yet finished frees its creature.
         val frees = crossing == Land.CROSSINGS && !progress.of(land).finished
         game.freed = Heroes.freedBy(land)?.takeIf { frees }?.let { Heroes.ALL[it].sprite }
-        game.start(World(Level.make(land, crossing, GameView.SEED), chosen.power))
+        val level = Level.make(land, crossing, GameView.SEED)
+        // Stars she already has are gone from the crossing: what is left is what she is missing.
+        game.start(World(level, chosen.power, kept = progress.keptRows(level)))
     }
 
     /** A crossing finished: saved, then the next crossing, or the map after the land's last. */

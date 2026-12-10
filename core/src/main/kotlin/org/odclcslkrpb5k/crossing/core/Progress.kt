@@ -56,6 +56,13 @@ data class Progress(
     /** Stars she has ever taken in [land]. */
     fun starsIn(land: Land): Int = Integer.bitCount(of(land).stars)
 
+    /** The rows of [level] whose stars she has kept: they are not there to take again. */
+    fun keptRows(level: Level): Set<Int> {
+        val bits = of(level.land).stars
+        val first = (level.crossing - 1) * LandProgress.STARS_PER_CROSSING
+        return level.starRows.filterIndexed { j, _ -> bits and (1 shl (first + j)) != 0 }.toSet()
+    }
+
     /**
      * Her stars in [level]'s land counting those taken on it so far ([taken], rows): what the land
      * will have once it is finished. A star she took on an earlier visit counts once, not again.

@@ -46,6 +46,11 @@ data class World(
     val checkpoint: Int = Board.START_ROW,
     /** Rows whose star she has taken on this crossing. */
     val taken: Set<Int> = emptySet(),
+    /**
+     * Rows whose star she kept on an earlier visit: not shown, and not there to take again, so the
+     * stars left on a crossing played again are the ones she is missing.
+     */
+    val kept: Set<Int> = emptySet(),
     val bonks: Int = 0,
     /** Hops taken that moved her (a hop clamped at an edge, or ignored while dizzy, is none). */
     val hops: Int = 0,
@@ -125,7 +130,8 @@ data class World(
         val ground = level.lanes[row].ground
         if (ground != Ground.GRASS && ground != Ground.ICE) return this
         val star = level.stars[row]
-        val gets = star != null && (star == player.col || star == over) && row !in taken
+        val gets =
+            star != null && (star == player.col || star == over) && row !in taken && row !in kept
         return copy(checkpoint = row, taken = if (gets) taken + row else taken)
     }
 

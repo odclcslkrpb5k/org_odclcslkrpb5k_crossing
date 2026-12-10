@@ -106,7 +106,7 @@ class Painter {
         val shownRow = frame.shownRow
         val bob = sin(world.seconds * BOB_SPEED).toFloat() * cell * BOB
         for ((row, col) in world.level.stars) {
-            if (row !in world.taken)
+            if (row !in world.taken && row !in world.kept)
                 put(Sprites.STAR, col + INSET, row + INSET + bob / cell, 1 - 2 * INSET)
         }
         movers(world)

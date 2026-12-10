@@ -196,6 +196,24 @@ class WorldTest :
             }
         }
 
+        "a star kept on an earlier visit is not there to take, and makes no sound" {
+            // Meadow has no ice: a hop sideways onto the star's cell lands on it.
+            val level = Level.make(Land.MEADOW, 1, SEED)
+            val (row, col) = level.stars.entries.first().toPair()
+            val (from, move) =
+                if (col < Board.COLS - 1) col + 1 to Move.LEFT else col - 1 to Move.RIGHT
+            val fresh = World(level, player = Player.at(from, row))
+            val onIt = fresh.step(move)
+            onIt.player shouldBe Player.at(col, row)
+            onIt.taken shouldBe setOf(row)
+            onIt.eventSince(fresh) shouldBe Event.STAR
+            val kept = fresh.copy(kept = setOf(row))
+            val again = kept.step(move)
+            again.player shouldBe Player.at(col, row)
+            again.taken shouldBe emptySet()
+            again.eventSince(kept) shouldBe Event.HOP
+        }
+
         "each star is counted once, and only on its own cell" {
             checkAll(50, arbLevel, arbMoves) { level, moves ->
                 val worlds = play(World(level), moves)
