@@ -4,6 +4,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.property.Arb
+import io.kotest.property.arbitrary.bind
 import io.kotest.property.arbitrary.double
 import io.kotest.property.arbitrary.enum
 import io.kotest.property.arbitrary.int
@@ -12,8 +13,10 @@ import io.kotest.property.arbitrary.long
 import io.kotest.property.arbitrary.orNull
 import io.kotest.property.checkAll
 
-private val arbLevel = Arb.int(1, 40)
-private val arbSeed = Arb.long()
+private val arbLevel =
+    Arb.bind(Arb.enum<Land>(), Arb.int(1, Land.CROSSINGS), Arb.long()) { land, crossing, seed ->
+        Level.make(land, crossing, seed)
+    }
 private val arbMoves = Arb.list(Arb.enum<Move>().orNull(0.7), 0..2_000)
 
 private fun play(world: World, moves: List<Move?>): List<World> =
@@ -21,11 +24,11 @@ private fun play(world: World, moves: List<Move?>): List<World> =
 
 /**
  * A careful player with a child's limits: on any row it hops up only when playing the rest of the
- * way to the next safe row (grass or the goal), at a steady pace no faster than a hop every
- * [MIN_PACE_TICKS], can be seen in a copy of the future to keep a body [MARGIN] cells either side
- * of her centre clear of carts and wholly on a log. The world is a value, so the copy is exact; the
- * margin stands in for a child's imprecision, so a level that needs split-second timing fails.
- * Returns the world when finished, or null if the level was not crossed within [limit] ticks.
+ * way to the next safe row, at a steady pace no faster than a hop every [MIN_PACE_TICKS], can be
+ * seen in a copy of the future to keep a body [MARGIN] cells either side of her centre clear of
+ * carts and wholly on a log. The world is a value, so the copy is exact; the margin stands in for a
+ * child's imprecision, so a crossing that needs split-second timing fails. Returns the world when
+ * finished, or null if the crossing was not made within [limit] ticks.
  */
 private fun crossCarefully(start: World, limit: Long): World? {
     var w = start
@@ -57,60 +60,115 @@ private fun safeRun(from: World, pace: Int): World? {
 /** Her whole body, not just its centre, is clear of carts on a road and on a log in a stream. */
 private fun World.comfortable(): Boolean {
     val lane = level.lanes[player.row]
-    val t = seconds
+    val t = laneTime
     val body = listOf(player.x - MARGIN, player.x, player.x + MARGIN)
     return when (lane.ground) {
         Ground.ROAD -> body.none { lane.covers(it, t) }
         Ground.STREAM -> body.all { lane.covers(it, t) }
         Ground.GRASS,
+        Ground.ICE,
         Ground.GOAL -> true
     }
 }
 
-private fun World.onSafeRow(): Boolean =
-    level.lanes[player.row].ground.let { it == Ground.GRASS || it == Ground.GOAL }
+private fun World.onSafeRow(): Boolean = level.lanes[player.row].ground.safe
 
-private const val LEVEL_SEED = 2026L
+private const val SEED = 2026L
 private const val MIN_PACE_TICKS = 12
 private const val MAX_PACE_TICKS = 40
 private const val MARGIN = 0.35f
 private const val LOOK_EVERY = 6L
 private const val FIVE_MINUTES = 5L * 60 * World.RATE
 
+/** A crossing of [land] whose rows include [ground], from the game's own seed. */
+private fun withRow(land: Land, ground: Ground): Pair<Level, Int> =
+    (1..Land.CROSSINGS)
+        .map { Level.make(land, it, SEED) }
+        .firstNotNullOf { level ->
+            level.lanes.indexOfFirst { it.ground == ground }.takeIf { it >= 0 }?.let { level to it }
+        }
+
 class WorldTest :
     StringSpec({
-        "every level can be crossed without a single bonk by a careful player" {
-            checkAll(60, arbLevel, arbSeed) { number, seed ->
-                val crossed = crossCarefully(World(Level.make(number, seed)), FIVE_MINUTES)
-                checkNotNull(crossed) { "level $number, seed $seed was not crossed" }
+        "every crossing the game ships can be made without a single bonk by a careful player" {
+            for (land in Land.entries) for (crossing in 1..Land.CROSSINGS) {
+                val crossed = crossCarefully(World(Level.make(land, crossing, SEED)), FIVE_MINUTES)
+                checkNotNull(crossed) { "$land $crossing was not crossed" }
                 crossed.bonks shouldBe 0
             }
         }
 
-        "the same level and the same moves always play out the same way" {
-            checkAll(50, arbLevel, arbSeed, arbMoves) { n, seed, moves ->
-                play(World(Level.make(n, seed)), moves) shouldBe
-                    play(World(Level.make(n, seed)), moves)
+        "every crossing from any seed can be made without a single bonk by a careful player" {
+            checkAll(40, arbLevel) { level ->
+                val crossed = crossCarefully(World(level), FIVE_MINUTES)
+                checkNotNull(crossed) { "${level.land} ${level.crossing} was not crossed" }
+                crossed.bonks shouldBe 0
+            }
+        }
+
+        "crossings get harder through a land and from land to land" {
+            checkAll(Arb.long()) { seed ->
+                // Each land's crossings speed up, and each land starts faster than the last.
+                for (land in Land.entries) {
+                    (1..Land.CROSSINGS)
+                        .map { Level.make(land, it, seed).pace }
+                        .zipWithNext()
+                        .forEach { (a, b) ->
+                            check(b > a) { "pace in $land" }
+                        }
+                }
+                Land.entries
+                    .map { Level.make(it, 1, seed).pace }
+                    .zipWithNext()
+                    .forEach { (a, b) ->
+                        check(b > a) { "pace from land to land" }
+                    }
+                for (land in Land.entries) {
+                    val hazards =
+                        (1..Land.CROSSINGS).map { c ->
+                            Level.make(land, c, seed).lanes.count { !it.ground.safe }
+                        }
+                    hazards.zipWithNext().forEach { (a, b) -> check(b >= a) { "hazards $hazards" } }
+                    check(hazards.last() > hazards.first()) { "hazards $hazards" }
+                }
+            }
+        }
+
+        "there is always somewhere safe within three rows, and the stars wait there" {
+            checkAll(arbLevel) { level ->
+                var run = 0
+                for (lane in level.lanes) {
+                    run = if (lane.ground.safe) 0 else run + 1
+                    check(run <= 3) { "a run of $run hazards" }
+                }
+                level.stars.size shouldBe level.starRows.size
+                check(level.stars.size <= LandProgress.STARS_PER_CROSSING)
+            }
+        }
+
+        "the same crossing and the same moves always play out the same way" {
+            checkAll(50, arbLevel, Arb.enum<Power>(), arbMoves) { level, power, moves ->
+                play(World(level, power), moves) shouldBe play(World(level, power), moves)
             }
         }
 
         "the character never leaves the board, whatever is tapped" {
-            checkAll(50, arbLevel, arbSeed, arbMoves) { n, seed, moves ->
-                for (w in play(World(Level.make(n, seed)), moves)) {
+            checkAll(50, arbLevel, Arb.enum<Power>(), arbMoves) { level, power, moves ->
+                for (w in play(World(level, power), moves)) {
                     check(w.player.x in 0f..Board.COLS.toFloat()) { "x ${w.player.x}" }
                     check(w.player.row in 0..Board.START_ROW) { "row ${w.player.row}" }
                 }
             }
         }
 
-        "a bonk takes nothing: stars stay, and the character is back on grass it stood on" {
-            checkAll(50, arbLevel, arbSeed, arbMoves) { n, seed, moves ->
-                play(World(Level.make(n, seed)), moves).zipWithNext().forEach { (before, after) ->
-                    check(after.stars >= before.stars)
+        "a bonk takes nothing: stars stay, and the character is back on a safe row it stood on" {
+            checkAll(50, arbLevel, Arb.enum<Power>(), arbMoves) { level, power, moves ->
+                play(World(level, power), moves).zipWithNext().forEach { (before, after) ->
+                    check(after.taken.containsAll(before.taken))
                     if (after.bonks > before.bonks) {
-                        after.stars shouldBe before.stars
+                        after.taken shouldBe before.taken
                         after.player.row shouldBe before.checkpoint
-                        after.level.lanes[after.player.row].ground shouldBe Ground.GRASS
+                        after.level.lanes[after.player.row].ground.safe shouldBe true
                         after.dizzy shouldBe true
                     }
                 }
@@ -118,29 +176,29 @@ class WorldTest :
         }
 
         "each star is counted once, and only on its own cell" {
-            checkAll(50, arbLevel, arbSeed, arbMoves) { n, seed, moves ->
-                val worlds = play(World(Level.make(n, seed)), moves)
-                val last = worlds.last()
-                last.stars shouldBe last.taken.size
-                check(last.taken.all { it in last.level.stars }) { "a star on a row without one" }
+            checkAll(50, arbLevel, arbMoves) { level, moves ->
+                val worlds = play(World(level), moves)
+                check(worlds.last().taken.all { it in level.stars }) {
+                    "a star on a row without one"
+                }
                 worlds.zipWithNext().forEach { (before, after) ->
-                    if (after.stars > before.stars) {
-                        after.player.col shouldBe after.level.stars.getValue(after.player.row)
+                    if (after.taken.size > before.taken.size) {
+                        after.player.col shouldBe level.stars.getValue(after.player.row)
                     }
                 }
             }
         }
 
         "while dizzy, hops are ignored" {
-            checkAll(50, arbLevel, arbSeed, Arb.enum<Move>()) { n, seed, m ->
-                val dizzy = World(Level.make(n, seed), dizzyUntil = 10)
+            checkAll(50, arbLevel, Arb.enum<Move>()) { level, m ->
+                val dizzy = World(level, dizzyUntil = 10)
                 dizzy.step(m).player shouldBe dizzy.player
             }
         }
 
         "carts on a road always leave a gap to stand in" {
-            checkAll(arbLevel, arbSeed, Arb.double(0.0, 600.0, includeNaNs = false)) { n, seed, t ->
-                for (lane in Level.make(n, seed).lanes.filter { it.ground == Ground.ROAD }) {
+            checkAll(arbLevel, Arb.double(0.0, 600.0, includeNaNs = false)) { level, t ->
+                for (lane in level.lanes.filter { it.ground == Ground.ROAD }) {
                     val lefts = lane.movers(t).sorted()
                     val gaps =
                         lefts.zipWithNext { a, b -> b - a - lane.length } +
@@ -151,8 +209,8 @@ class WorldTest :
         }
 
         "logs are long enough to land on without fine timing" {
-            checkAll(arbLevel, arbSeed) { n, seed ->
-                for (lane in Level.make(n, seed).lanes.filter { it.ground == Ground.STREAM }) {
+            checkAll(arbLevel) { level ->
+                for (lane in level.lanes.filter { it.ground == Ground.STREAM }) {
                     check(lane.length >= Level.MIN_LOG) { "a log of ${lane.length} cells" }
                     check(lane.starts.isNotEmpty()) { "a stream with no logs" }
                 }
@@ -160,8 +218,8 @@ class WorldTest :
         }
 
         "movers come round again after one loop" {
-            checkAll(arbLevel, arbSeed, Arb.double(0.0, 600.0, includeNaNs = false)) { n, seed, t ->
-                for (lane in Level.make(n, seed).lanes.filter { it.starts.isNotEmpty() }) {
+            checkAll(arbLevel, Arb.double(0.0, 600.0, includeNaNs = false)) { level, t ->
+                for (lane in level.lanes.filter { it.starts.isNotEmpty() }) {
                     val period = lane.loop / kotlin.math.abs(lane.speed).toDouble()
                     lane.movers(t).zip(lane.movers(t + period)).forEach { (a, b) ->
                         check(
@@ -176,34 +234,121 @@ class WorldTest :
             }
         }
 
-        "a star collected stays collected when a cart bonks her straight after" {
-            val level = Level.make(1, LEVEL_SEED)
-            val (row, col) = level.stars.entries.first { it.key == 6 }.toPair()
-            // From the road just below the star's row, hop onto the star, then onto the road
-            // above and wait there for a cart.
-            var w = World(level, player = Player.at(col, row + 1)).step(Move.UP)
-            w.stars shouldBe 1
-            w.checkpoint shouldBe row
-            w = w.step(Move.UP)
-            var waited = 0
-            while (w.bonks == 0 && waited < 60 * World.RATE) {
+        "the snow has ice; a hop sideways onto it slides one cell further" {
+            val (level, row) = withRow(Land.SNOW, Ground.ICE)
+            val w = World(level, player = Player.at(5, row))
+            w.step(Move.LEFT).player shouldBe Player.at(3, row)
+            w.step(Move.RIGHT).player shouldBe Player.at(7, row)
+            // At the edge there is nowhere further to slide.
+            World(level, player = Player.at(1, row)).step(Move.LEFT).player shouldBe
+                Player.at(0, row)
+            Land.entries
+                .filter { it != Land.SNOW }
+                .forEach { land ->
+                    for (c in 1..Land.CROSSINGS) {
+                        check(Level.make(land, c, SEED).lanes.none { it.ground == Ground.ICE })
+                    }
+                }
+        }
+
+        "beach turtles dive: nothing to stand on while under, and they sink first" {
+            val turtles =
+                (2..Land.CROSSINGS)
+                    .map { Level.make(Land.BEACH, it, SEED) }
+                    .mapNotNull { level ->
+                        level.lanes.firstOrNull { it.dive != null }
+                    }
+            check(turtles.size == Land.CROSSINGS - 1) {
+                "a beach crossing after the first with no turtles"
+            }
+            checkAll(Arb.double(0.0, 600.0, includeNaNs = false)) { t ->
+                for (lane in turtles) {
+                    val dive = checkNotNull(lane.dive)
+                    if (dive.isUnder(t)) lane.movers(t).forEach { check(!lane.covers(it + 1f, t)) }
+                    // Each dive is warned of: just before going under, they are sinking.
+                    if (dive.isUnder(t) && !dive.isUnder(t - 0.05)) check(dive.isSinking(t - 0.05))
+                }
+            }
+            for (c in 1..Land.CROSSINGS) {
+                check(Level.make(Land.MEADOW, c, SEED).lanes.none { it.dive != null })
+            }
+        }
+
+        "the kitten lands on her feet once a crossing; the second bump sends her back" {
+            val (level, row) = withRow(Land.MEADOW, Ground.ROAD)
+            var w = World(level, Power.LANDS_ON_FEET, player = Player.at(5, row))
+            while (w.saves == 0 && w.tick < FIVE_MINUTES) w = w.step(null)
+            w.bonks shouldBe 0
+            w.player.row shouldBe row
+            w.safe shouldBe true
+            w.eventSince(w.copy(saves = 0)) shouldBe Event.SAVED
+            while (w.bonks == 0 && w.tick < FIVE_MINUTES) {
                 w = w.step(null)
-                waited += 1
+                if (w.safe) w.bonks shouldBe 0
             }
             w.bonks shouldBe 1
-            w.stars shouldBe 1
-            w.taken shouldBe setOf(row)
-            w.player.row shouldBe row
+        }
+
+        "the owl glides over open water a moment, then must land on something" {
+            val (level, row) = withRow(Land.MEADOW, Ground.STREAM)
+            val lane = level.lanes[row]
+            // A moment when her cell is open water, and stays so for longer than a glide.
+            val start =
+                (0 until 10 * World.RATE).first { i ->
+                    (0..World.GLIDE_TICKS.toInt() + 2).none {
+                        lane.covers(5.5f, (i + it) * World.DT)
+                    }
+                }
+            val owl =
+                World(
+                    level,
+                    Power.GLIDE,
+                    tick = start.toLong(),
+                    laneTime = start * World.DT,
+                    player = Player.at(5, row),
+                )
+            var w = owl
+            repeat(World.GLIDE_TICKS.toInt() - 1) { w = w.step(null) }
+            w.bonks shouldBe 0
+            w.gliding shouldBe true
+            repeat(2) { w = w.step(null) }
+            w.bonks shouldBe 1
+            val foal = owl.copy(power = Power.NONE).step(null)
+            foal.bonks shouldBe 1
+        }
+
+        "the bunny is bumped only where a cart covers more than her edge" {
+            val (level, row) = withRow(Land.MEADOW, Ground.ROAD)
+            val lane = level.lanes[row]
+            val left = lane.movers(0.0).first()
+            // Her centre just inside the cart's front end.
+            val x = left + World.NIMBLE_INSET / 2
+            check(lane.covers(x, 0.0) && !lane.covers(x, 0.0, World.NIMBLE_INSET))
+        }
+
+        "after repeated bumps on one crossing, the movers slow down" {
+            val level = Level.make(Land.MEADOW, 1, SEED)
+            // Slower, and slower again: not just whatever the constants happen to say.
+            check(World.HELP < 1.0 && World.MORE_HELP < World.HELP) { "the helper does not slow" }
+            World(level).slowing shouldBe 1.0
+            World(level, bonks = World.HELP_AFTER).slowing shouldBe World.HELP
+            World(level, bonks = 2 * World.HELP_AFTER).slowing shouldBe World.MORE_HELP
+            val slowed = World(level, bonks = World.HELP_AFTER, player = Player.at(5, 0)).step(null)
+            check(slowed.laneTime == 0.0) // finished: nothing moves
+            val w = World(level, bonks = World.HELP_AFTER).step(null)
+            w.laneTime shouldBe World.DT * World.HELP
         }
 
         "each tick makes at most one sound, and the right one" {
-            checkAll(50, arbLevel, arbSeed, arbMoves) { n, seed, moves ->
-                play(World(Level.make(n, seed)), moves).zipWithNext().forEach { (before, after) ->
+            checkAll(50, arbLevel, Arb.enum<Power>(), arbMoves) { level, power, moves ->
+                play(World(level, power), moves).zipWithNext().forEach { (before, after) ->
                     val e = after.eventSince(before)
                     when {
                         after.bonks > before.bonks -> e shouldBe Event.BONK
+                        after.saves > before.saves -> e shouldBe Event.SAVED
                         after.finished && !before.finished -> e shouldBe Event.GOAL
-                        after.stars > before.stars -> e shouldBe Event.STAR
+                        after.taken.size > before.taken.size -> e shouldBe Event.STAR
+                        after.gliding && !before.gliding -> e shouldBe Event.GLIDE
                         after.hops > before.hops -> e shouldBe Event.HOP
                         else -> e shouldBe null
                     }
@@ -212,46 +357,45 @@ class WorldTest :
         }
 
         "riding a log makes no sound; a hop on land or along a log does" {
-            val level = Level.make(1, LEVEL_SEED)
-            val onGrass = World(level, player = Player.at(5, 3))
+            val (level, row) = withRow(Land.MEADOW, Ground.STREAM)
+            val grass = Board.START_ROW
+            val onGrass = World(level, player = Player.at(5, grass))
             onGrass.step(Move.LEFT).eventSince(onGrass) shouldBe Event.HOP
-            val riding = World(level, player = Player(5.2f, 2))
+            val riding = World(level, player = Player(5.2f, row))
             // Carried from one column into the next, as a log does: no hop.
-            val carried = riding.copy(player = Player(6.3f, 2), tick = riding.tick + 1)
+            val carried = riding.copy(player = Player(6.3f, row), tick = riding.tick + 1)
             check(carried.player.col != riding.player.col)
             carried.eventSince(riding) shouldBe null
-            // A sideways hop along the log is a hop, wherever the log takes her that tick.
-            val along = riding.step(Move.RIGHT)
-            if (along.bonks == riding.bonks) along.eventSince(riding) shouldBe Event.HOP
             val goal = World(level, player = Player.at(5, 1)).copy(player = Player.at(5, 0))
             goal.eventSince(World(level, player = Player.at(5, 1))) shouldBe Event.GOAL
         }
 
-        "a new level begins without a sound, and a clamped hop makes none" {
-            val done = World(Level.make(1, LEVEL_SEED), player = Player.at(3, 0))
-            done.next(LEVEL_SEED).eventSince(done) shouldBe null
-            val corner = World(Level.make(1, LEVEL_SEED), player = Player.at(0, Board.START_ROW))
+        "a new crossing begins without a sound, and a clamped hop makes none" {
+            val done = World(Level.make(Land.MEADOW, 1, SEED), player = Player.at(3, 0))
+            World(Level.make(Land.MEADOW, 2, SEED)).eventSince(done) shouldBe null
+            val corner =
+                World(Level.make(Land.MEADOW, 1, SEED), player = Player.at(0, Board.START_ROW))
             corner.step(Move.LEFT).eventSince(corner) shouldBe null
             corner.step(Move.DOWN).eventSince(corner) shouldBe null
         }
 
-        "a finished level waits, and the next keeps every star" {
-            val done = World(Level.make(1, 7), player = Player.at(3, 0), stars = 2)
+        "a finished crossing waits" {
+            val done = World(Level.make(Land.MEADOW, 1, 7), player = Player.at(3, 0))
             done.finished shouldBe true
             done.step(Move.DOWN).player shouldBe done.player
-            val next = done.next(7)
-            next.level.number shouldBe 2
-            next.stars shouldBe 2
-            next.player shouldBe Player.at(Board.START_COL, Board.START_ROW)
         }
 
-        "a level that is not a playfield is refused" {
-            shouldThrow<IllegalArgumentException> { Level.make(0, 1) }
+        "a crossing that is not a playfield is refused" {
+            shouldThrow<IllegalArgumentException> { Level.make(Land.MEADOW, 0, 1) }
+            shouldThrow<IllegalArgumentException> { Level.make(Land.MEADOW, Land.CROSSINGS + 1, 1) }
             shouldThrow<IllegalArgumentException> {
-                Level(1, List(Board.ROWS) { Lane(Ground.GRASS) }, emptyMap())
+                Level(Land.MEADOW, 1, 1f, List(Board.ROWS) { Lane(Ground.GRASS) }, emptyMap())
             }
             shouldThrow<IllegalArgumentException> {
                 Lane(Ground.GRASS, starts = listOf(1f), length = 1f)
+            }
+            shouldThrow<IllegalArgumentException> {
+                Lane(Ground.ROAD, 1f, 2f, listOf(1f), dive = Dive(5f, 1f, 0f))
             }
         }
     })

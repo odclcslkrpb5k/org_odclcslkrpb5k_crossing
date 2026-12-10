@@ -36,6 +36,9 @@ class Sprite(val name: String, val rows: List<String>) {
                 'g' to 0xFF81C784.toInt(), // dragon green
                 'S' to 0xFF64B5F6.toInt(), // sky-blue wing
                 's' to 0xFF1976D2.toInt(), // wing edge
+                'I' to 0xFFE1F5FE.toInt(), // ice
+                'i' to 0xFF81D4FA.toInt(), // ice shadow
+                'D' to 0xFF2E7D32.toInt(), // turtle shell
             )
     }
 }
@@ -242,5 +245,155 @@ object Sprites {
             ),
         )
 
-    val ALL: List<Sprite> = listOf(FOAL, BUNNY, KITTEN, OWL, DRAGON, PEGASUS, CART, LOG, STAR)
+    /** A hay truck, three cells long, driving right (drawn mirrored to drive left). */
+    val TRUCK =
+        Sprite(
+            "truck",
+            listOf(
+                "............................KKKKK...",
+                "....YYYYYYYYYYYYYYYYYY.....KSSSSWK..",
+                "..YYYYYYYYYYYYYYYYYYYYYY...KSSSWWK..",
+                ".SSSSSSSSSSSSSSSSSSSSSSSS.KSSSSSSSK.",
+                ".SsssssssssssssssssssssSSKSSSSSSSSK.",
+                ".SsssssssssssssssssssssSSKSSSSSSSSSK",
+                ".SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSK",
+                "...KKK............KKK........KKK....",
+                "..KGGGK..........KGGGK......KGGGK...",
+                "..KGKGK..........KGKGK......KGKGK...",
+                "..KGGGK..........KGGGK......KGGGK...",
+                "...KKK............KKK........KKK....",
+            ),
+        )
+
+    /** A red sled with a rider in a pink hat, two cells long, sliding right. */
+    val SLED =
+        Sprite(
+            "sled",
+            listOf(
+                "..............PPP.......",
+                ".............PPPPP......",
+                ".............KCCCK......",
+                "..............VVV.......",
+                "...........VVVVVVVV.....",
+                "..RRRRRRRRRRRRRRRRRRRR..",
+                ".RrrrrrrrrrrrrrrrrrrrrR.",
+                ".RRRRRRRRRRRRRRRRRRRRRR.",
+                "...K..............K.....",
+                "KKKKKKKKKKKKKKKKKKKKKKK.",
+                ".......................K",
+                "........................",
+            ),
+        )
+
+    /** A long wooden toboggan with two riders, three cells long, sliding right. */
+    val TOBOGGAN =
+        Sprite(
+            "toboggan",
+            listOf(
+                "..........PPP..................PPP..",
+                ".........PPPPP................SSSSS.",
+                ".........KCCCK................KCCCK.",
+                "..........VVV..................SSS..",
+                ".......VVVVVVVV.............SSSSSSS.",
+                "..BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB.",
+                ".BbBBBBBBBbBBBBBBBBBbBBBBBBBBBbBBBBB",
+                ".BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB.",
+                "..K.........K.........K.........K...",
+                "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK..",
+                "..................................K.",
+                "....................................",
+            ),
+        )
+
+    /** A floating slab of ice, four cells long (drawn shorter for shorter floes). */
+    val FLOE =
+        Sprite(
+            "floe",
+            listOf(
+                "...IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII..",
+                "..IIIWWIIIIIIIIIIIIIIWWIIIIIIIIIIIIIIIIIWWIIIII.",
+                ".IIIIIWWIIIIIIIIIIIIIIIIIIIIIIIIIIWWIIIIIIIIIIII",
+                "IIIIIIIIIIIIIIIWWIIIIIIIIIIIIIIIIIIWWIIIIIIIIIIi",
+                "iIIIIIIIIIIIIIIIIIIIIIIIIIIIWWIIIIIIIIIIIIIIIIii",
+                "iiIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIii.",
+                ".iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii..",
+                "..iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii...",
+            ),
+        )
+
+    /** A crab scuttling sideways, one cell wide; a line of them is a road's mover on the beach. */
+    val CRAB =
+        Sprite(
+            "crab",
+            listOf(
+                ".KK......KK.",
+                "KRRK....KRRK",
+                "KRK......KRK",
+                ".KRK.KK.KRK.",
+                "..KRRRRRRK..",
+                ".KRWKRRKWRK.",
+                ".KRKKRRKKRK.",
+                "KRRRRRRRRRRK",
+                ".KRRRRRRRRK.",
+                "K.KRKRRKRK.K",
+                "..K..KK..K..",
+                "............",
+            ),
+        )
+
+    /** A swimming turtle, one cell long, facing right; turtles swim in threes. */
+    val TURTLE =
+        Sprite(
+            "turtle",
+            listOf(
+                "............",
+                "....DDDD....",
+                "..DDgDDgDD..",
+                ".DgDDgDDgDgg",
+                "DDDgDDgDDDgE",
+                ".DgDDgDDgDgg",
+                "..DDDDDDDD..",
+                ".gg......gg.",
+                "............",
+                "............",
+            ),
+        )
+
+    /** A turtle about to dive: only its shell above the water. */
+    val TURTLE_SINKING =
+        Sprite(
+            "turtle_sinking",
+            listOf(
+                "............",
+                "............",
+                "............",
+                "............",
+                "....DDDD....",
+                "..DDgDDgDD..",
+                ".DDDDDDDDDD.",
+                "ii.iiii.ii.i",
+                "............",
+                "............",
+            ),
+        )
+
+    val ALL: List<Sprite> =
+        listOf(
+            FOAL,
+            BUNNY,
+            KITTEN,
+            OWL,
+            DRAGON,
+            PEGASUS,
+            CART,
+            LOG,
+            STAR,
+            TRUCK,
+            SLED,
+            TOBOGGAN,
+            FLOE,
+            CRAB,
+            TURTLE,
+            TURTLE_SINKING,
+        )
 }

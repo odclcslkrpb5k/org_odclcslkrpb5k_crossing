@@ -1,0 +1,1 @@
+sed -i 's/if (tick - since < GLIDE_TICKS) copy(glidingSince = since) else bonk()/copy(glidingSince = since)/' core/src/main/kotlin/org/odclcslkrpb5k/crossing/core/World.kt

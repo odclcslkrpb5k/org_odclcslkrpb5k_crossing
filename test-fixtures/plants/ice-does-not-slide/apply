@@ -1,0 +1,1 @@
+sed -i 's/if (ground == Ground.ICE \&\& (move == Move.LEFT || move == Move.RIGHT)) {/if (false) {/' core/src/main/kotlin/org/odclcslkrpb5k/crossing/core/World.kt

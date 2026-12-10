@@ -1,0 +1,1 @@
+sed -i 's/if (expected == V1_SIZE || expected == V2_SIZE) return Outcome.Ok(Progress())/if (expected == V1_SIZE || expected == V2_SIZE) return Outcome.Ok(Progress(hero = 1))/' core/src/main/kotlin/org/odclcslkrpb5k/crossing/core/Progress.kt

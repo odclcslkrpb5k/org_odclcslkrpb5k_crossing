@@ -16,13 +16,14 @@ import android.widget.TextView
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.isVisible
 import org.odclcslkrpb5k.crossing.core.Heroes
+import org.odclcslkrpb5k.crossing.core.Land
 import org.odclcslkrpb5k.crossing.core.Sprite
 
 /**
- * The character button (top right: who she is playing as) and the picker it opens: every hero, the
- * locked ones as dark shapes with the stars they need. A tap on an unlocked hero chooses it
- * ([chose]); a tap on a locked one does nothing. The button wears a gold ring when a hero has
- * unlocked since she last opened the picker.
+ * The character button (top right of the map: who she is playing as) and the picker it opens: every
+ * hero, the ones not yet freed as dark shapes (those for lands still to come with a question mark).
+ * A tap on an unlocked hero chooses it ([chose]); a tap on a locked one does nothing. The button
+ * wears a gold ring when a hero has unlocked since she last opened the picker.
  */
 class HeroPicker(
     private val context: Context,
@@ -31,7 +32,7 @@ class HeroPicker(
     dismiss: () -> Unit,
 ) {
     private var hero = 0
-    private var stars = 0
+    private var finished: Set<Land> = emptySet()
     private var fresh = false
 
     val button: ImageButton =
@@ -69,9 +70,9 @@ class HeroPicker(
         get() = panel.isVisible
 
     /** Shows [hero] on the button; [unlockedNow] rings it gold until the picker is opened. */
-    fun show(hero: Int, stars: Int, unlockedNow: Boolean = false) {
+    fun show(hero: Int, finished: Set<Land>, unlockedNow: Boolean = false) {
         this.hero = hero
-        this.stars = stars
+        this.finished = finished
         if (unlockedNow) fresh = true
         button.setImageDrawable(crisp(Heroes.ALL[hero].sprite, dark = false))
         button.background =
@@ -85,10 +86,10 @@ class HeroPicker(
 
     private fun open() {
         fresh = false
-        show(hero, stars)
+        show(hero, finished)
         panel.removeAllViews()
         Heroes.ALL.forEachIndexed { i, h ->
-            val unlocked = Heroes.unlocked(i, stars)
+            val unlocked = Heroes.unlocked(i, finished)
             val cell =
                 LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
@@ -97,7 +98,7 @@ class HeroPicker(
                     setPadding(pad, pad, pad, pad)
                     background =
                         if (i == hero) round(GOLD_FILL, GOLD, dp(CORNER).toFloat()) else null
-                    contentDescription = if (unlocked) h.name else "${h.name}, ${h.needs} stars"
+                    contentDescription = if (unlocked) h.name else "${h.name}, not yet"
                     if (unlocked) setOnClickListener { chose(i) }
                 }
             cell.addView(
@@ -106,7 +107,7 @@ class HeroPicker(
             )
             cell.addView(
                 TextView(context).apply {
-                    text = if (unlocked) "" else "★ ${h.needs}"
+                    text = if (h.comesLater) "?" else ""
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, TEXT_SP)
                     setTextColor(LOCKED_TEXT)
                     gravity = Gravity.CENTER

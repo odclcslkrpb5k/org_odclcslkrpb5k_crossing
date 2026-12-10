@@ -10,9 +10,10 @@ import kotlin.math.hypot
 import org.odclcslkrpb5k.crossing.adapters.Speaker
 import org.odclcslkrpb5k.crossing.core.Event
 import org.odclcslkrpb5k.crossing.core.Ground
+import org.odclcslkrpb5k.crossing.core.Hero
+import org.odclcslkrpb5k.crossing.core.Heroes
 import org.odclcslkrpb5k.crossing.core.Move
 import org.odclcslkrpb5k.crossing.core.Sprite
-import org.odclcslkrpb5k.crossing.core.Sprites
 import org.odclcslkrpb5k.crossing.core.Tones
 import org.odclcslkrpb5k.crossing.core.World
 import org.odclcslkrpb5k.crossing.core.eventSince
@@ -20,8 +21,9 @@ import org.odclcslkrpb5k.crossing.core.eventSince
 /**
  * The playfield. Each display frame (Choreographer) runs as many fixed world ticks as the time
  * since the last frame holds, then draws once, so the game runs at the same speed at 60 or 90 Hz. A
- * tap hops forward; a swipe hops that way. A finished level is celebrated for a moment, then the
- * next one starts and [onLevel] hears of it (to save her progress).
+ * tap hops forward; a swipe hops that way. A finished crossing is celebrated for a moment (longer,
+ * with the freed creature, when it finishes a land), then [onFinished] hears of it, once, and the
+ * screen waits for what comes next: another crossing ([start]) or the map.
  */
 class GameView(context: Context) :
     SurfaceView(context), SurfaceHolder.Callback, Choreographer.FrameCallback {
@@ -42,22 +44,36 @@ class GameView(context: Context) :
     private var multi = false
     private var levelShown = 0
 
+    /** The finished crossing has been handed on; nothing more happens until [start]. */
+    private var handed = false
+
     private var current: World? = null
 
     /** The world being played, as of the last frame. */
     val world: World?
         get() = current
 
-    /** Starts playing [world], with the foal shown where it stands. */
+    /** Starts playing [world], with her character shown where it stands. */
     fun start(world: World) {
         current = world
+        celebrated = 0L
+        handed = false
+        moves.clear()
         snap(world)
     }
 
-    var onLevel: (World) -> Unit = {}
+    /** A crossing was finished and celebrated: the world as it ended. */
+    var onFinished: (World) -> Unit = {}
 
-    /** The character drawn as her. */
-    var hero: Sprite = Sprites.FOAL
+    /** Who she plays as: drawn as her, and heard when she hops. */
+    var hero: Hero = Heroes.ALL.first()
+
+    /** Her stars in this land from before this crossing, and its crossings already finished. */
+    var banked: Int = 0
+    var done: Int = 0
+
+    /** The creature this crossing frees, celebrated at its end; null for most crossings. */
+    var freed: Sprite? = null
 
     init {
         holder.addCallback(this)
@@ -114,9 +130,20 @@ class GameView(context: Context) :
         ease(next, elapsed)
         val canvas = holder.lockHardwareCanvas()
         if (canvas != null) {
+            val length = if (freed != null) FINALE_TICKS else CELEBRATE_TICKS
             val celebrate =
-                if (celebrated == 0L) 0f else (next.tick - celebrated).toFloat() / CELEBRATE_TICKS
-            painter.draw(canvas, next, Frame(hero, shownX, shownRow, between(), celebrate))
+                if (celebrated == 0L) 0f
+                else ((next.tick - celebrated).toFloat() / length).coerceAtMost(1f)
+            val frame =
+                Frame(
+                    hero.sprite,
+                    shownX,
+                    shownRow,
+                    between(),
+                    celebrate,
+                    LandShown(banked + next.taken.size, done, freed),
+                )
+            painter.draw(canvas, next, frame)
             holder.unlockCanvasAndPost(canvas)
         }
         schedule()
@@ -130,9 +157,11 @@ class GameView(context: Context) :
         val tone =
             when (after.eventSince(before)) {
                 Event.BONK -> Tones.BONK
-                Event.GOAL -> Tones.GOAL
+                Event.SAVED -> Tones.SAVED
+                Event.GOAL -> if (freed != null) Tones.LAND else Tones.GOAL
                 Event.STAR -> Tones.STAR
-                Event.HOP -> Tones.HOP
+                Event.GLIDE -> Tones.GLIDE
+                Event.HOP -> hero.hop
                 null -> null
             }
         tone?.let(speaker::play)
@@ -144,10 +173,14 @@ class GameView(context: Context) :
     private fun tick(w: World): World {
         if (!w.finished) return w.step(moves.removeFirstOrNull())
         if (celebrated == 0L) celebrated = w.tick
-        if (w.tick - celebrated < CELEBRATE_TICKS) return w.step(null)
-        celebrated = 0L
-        moves.clear()
-        return w.next(SEED).also(onLevel)
+        val length = if (freed != null) FINALE_TICKS else CELEBRATE_TICKS
+        if (w.tick - celebrated < length) return w.step(null)
+        if (!handed) {
+            handed = true
+            moves.clear()
+            onFinished(w)
+        }
+        return w
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -189,12 +222,13 @@ class GameView(context: Context) :
             return
         }
         val k = (elapsedNanos / NANOS_PER_SECOND * EASE).toFloat().coerceIn(0f, 1f)
-        val onStream = w.level.lanes[w.player.row].ground == Ground.STREAM
-        shownRow += (w.player.row - shownRow) * k
         val lane = w.level.lanes[w.player.row]
+        // Riding (not gliding over open water), she moves exactly with what carries her.
+        val riding = lane.ground == Ground.STREAM && !w.gliding
+        shownRow += (w.player.row - shownRow) * k
         shownX =
-            if (onStream && abs(shownRow - w.player.row) < HALF) {
-                w.player.x + lane.speed * between().toFloat()
+            if (riding && abs(shownRow - w.player.row) < HALF) {
+                w.player.x + lane.speed * (between() * w.slowing).toFloat()
             } else {
                 shownX + (w.player.x - shownX) * k
             }
@@ -208,12 +242,13 @@ class GameView(context: Context) :
     }
 
     companion object {
-        /** Every level is made from this seed, so level n is always the same level. */
+        /** Every crossing is made from this seed, so a crossing is always the same crossing. */
         const val SEED: Long = 2026L
         private const val NANOS_PER_SECOND = 1e9
         private const val TICK_NANOS = (NANOS_PER_SECOND / World.RATE).toLong()
         private const val MAX_OWED_NANOS = TICK_NANOS * 6
         private const val CELEBRATE_TICKS = World.RATE * 2L
+        private const val FINALE_TICKS = World.RATE * 4L
         private const val SLOP_DP = 24f
         private const val MAX_QUEUED = 2
         private const val EASE = 18.0

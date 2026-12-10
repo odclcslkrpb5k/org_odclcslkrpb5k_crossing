@@ -3,14 +3,25 @@ package org.odclcslkrpb5k.crossing.core
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.property.Arb
+import io.kotest.property.arbitrary.enum
 import io.kotest.property.arbitrary.int
+import io.kotest.property.arbitrary.set
 import io.kotest.property.checkAll
+
+private val arbFinished = Arb.set(Arb.enum<Land>(), 0..Land.entries.size)
 
 class HeroesTest :
     StringSpec({
-        "the foal is free, and each later hero needs more stars than the one before" {
-            Heroes.ALL.first().needs shouldBe 0
-            Heroes.ALL.zipWithNext().forEach { (a, b) -> check(b.needs > a.needs) { "${b.name}" } }
+        "the foal is free; every land frees one creature; each has its own hop sound" {
+            Heroes.ALL.first().freedBy shouldBe null
+            Heroes.unlocked(0, emptySet()) shouldBe true
+            for (land in Land.entries) {
+                Heroes.ALL.count { it.freedBy == land } shouldBe 1
+            }
+            Heroes.ALL.map { it.hop }.toSet().size shouldBe Heroes.ALL.size
+            check(Heroes.ALL.all { it.hop in Tones.ALL }) {
+                "a hop sound the speaker does not load"
+            }
             check(Heroes.ALL.size <= Progress.MAX_HERO + 1)
             check(Heroes.ALL.all { it.sprite in Sprites.ALL }) { "a hero without a checked sprite" }
         }
@@ -20,26 +31,27 @@ class HeroesTest :
                 listOf("foal", "bunny", "kitten", "owl", "dragon", "pegasus")
         }
 
-        "a hero once unlocked stays unlocked as stars grow" {
-            checkAll(Arb.int(0, 200), Arb.int(0, 200), Arb.int(0, Heroes.ALL.size - 1)) { s, more, h
-                ->
-                if (Heroes.unlocked(h, s)) check(Heroes.unlocked(h, s + more))
+        "a land's creature plays once the land is finished, and stays; later ones never play" {
+            checkAll(arbFinished, Arb.enum<Land>()) { finished, more ->
+                Heroes.ALL.indices.forEach { h ->
+                    val hero = Heroes.ALL[h]
+                    Heroes.unlocked(h, finished) shouldBe
+                        (!hero.comesLater && (hero.freedBy == null || hero.freedBy in finished))
+                    if (Heroes.unlocked(h, finished)) check(Heroes.unlocked(h, finished + more))
+                }
             }
         }
 
         "a locked or unknown choice plays the foal; an unlocked one plays itself" {
-            checkAll(Arb.int(0, 200), Arb.int(-3, 300)) { stars, h ->
-                val p = Heroes.playable(h, stars)
-                if (Heroes.unlocked(h, stars)) p shouldBe h else p shouldBe 0
+            checkAll(arbFinished, Arb.int(-3, Heroes.ALL.size + 3)) { finished, h ->
+                val p = Heroes.playable(h, finished)
+                if (Heroes.unlocked(h, finished)) p shouldBe h else p shouldBe 0
             }
         }
 
-        "each unlock is announced once, as the stars pass it" {
-            checkAll(Arb.int(0, 100), Arb.int(0, 100)) { a, b ->
-                val (lo, hi) = minOf(a, b) to maxOf(a, b)
-                val all = (lo until hi).flatMap { Heroes.newlyUnlocked(it, it + 1) }
-                all shouldBe Heroes.newlyUnlocked(lo, hi)
-                all.distinct() shouldBe all
+        "finishing a land names the creature it frees" {
+            for (land in Land.entries) {
+                Heroes.ALL[checkNotNull(Heroes.freedBy(land))].freedBy shouldBe land
             }
         }
     })

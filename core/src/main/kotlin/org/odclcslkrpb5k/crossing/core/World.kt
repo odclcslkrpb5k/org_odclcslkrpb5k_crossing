@@ -24,32 +24,64 @@ data class Player(val x: Float, val row: Int) {
 }
 
 /**
- * The game, as a value: each [step] is one fixed tick ([DT] seconds), so the same level and the
- * same moves always play out the same way. There is no game over and no timer. A bonk (a cart on
- * the road, or the stream with no log underfoot) sends the character back to the last grass row it
- * stood on, a little dizzy for [DIZZY_TICKS], and takes nothing away. Stars stay collected.
+ * The game, as a value: each [step] is one fixed tick ([DT] seconds), so the same crossing, the
+ * same character and the same moves always play out the same way. There is no game over and no
+ * timer. A bonk (a cart on the road, or the stream with nothing underfoot) sends the character back
+ * to the last safe row it stood on, a little dizzy for [DIZZY_TICKS], and takes nothing away.
+ *
+ * The movers keep their own clock, [laneTime]: after [HELP_AFTER] bonks on one crossing it runs a
+ * little slower, and slower again after twice as many, so a crossing that keeps bumping her eases
+ * off without saying so.
+ *
+ * The character's [power]: the bunny is bumped only where a cart covers her by more than
+ * [NIMBLE_INSET] at each end; the kitten's first bump on a crossing leaves her where she is, safe
+ * for [SAFE_TICKS]; the owl can be over open water for [GLIDE_TICKS] before she must land.
  */
 data class World(
     val level: Level,
+    val power: Power = Power.NONE,
     val tick: Long = 0,
+    val laneTime: Double = 0.0,
     val player: Player = Player.at(Board.START_COL, Board.START_ROW),
     val checkpoint: Int = Board.START_ROW,
-    val stars: Int = 0,
+    /** Rows whose star she has taken on this crossing. */
     val taken: Set<Int> = emptySet(),
     val bonks: Int = 0,
     /** Hops taken that moved her (a hop clamped at an edge, or ignored while dizzy, is none). */
     val hops: Int = 0,
     val dizzyUntil: Long = 0,
+    /** The kitten's landing on her feet: used this crossing, and safe until this tick. */
+    val saves: Int = 0,
+    val safeUntil: Long = 0,
+    /** The owl over open water since this tick; null when something is underfoot. */
+    val glidingSince: Long? = null,
 ) {
+    /** Real seconds since the crossing began: for what bobs and spins, not for the movers. */
     val seconds: Double
         get() = tick * DT
 
-    /** The character reached the goal row; the screen celebrates and moves on ([next]). */
+    /** The character reached the goal row; the screen celebrates and moves on. */
     val finished: Boolean
         get() = player.row == 0
 
     val dizzy: Boolean
         get() = tick < dizzyUntil
+
+    /** Nothing can bump her: the kitten has just landed on her feet. */
+    val safe: Boolean
+        get() = tick < safeUntil
+
+    val gliding: Boolean
+        get() = glidingSince != null
+
+    /** How fast the movers run now: slower after repeated bonks on this crossing. */
+    val slowing: Double
+        get() =
+            when {
+                bonks >= 2 * HELP_AFTER -> MORE_HELP
+                bonks >= HELP_AFTER -> HELP
+                else -> 1.0
+            }
 
     /** One tick: the hop asked for (ignored while dizzy or finished), then the world moves on. */
     fun step(move: Move?): World {
@@ -57,9 +89,6 @@ data class World(
         val hopped = if (move != null && !dizzy) hop(move) else this
         return hopped.advance()
     }
-
-    /** The next level, with every star kept. */
-    fun next(seed: Long): World = World(Level.make(level.number + 1, seed), stars = stars)
 
     private fun hop(move: Move): World {
         val p = player
@@ -74,55 +103,81 @@ data class World(
                 Move.RIGHT -> Player((x + 1).coerceAtMost(Board.COLS - Player.HALF), p.row)
             }
         // Landing on land snaps to the nearest cell, so a hop off a log lands squarely.
-        val landed =
-            if (level.lanes[moved.row].ground == Ground.STREAM) moved
-            else Player.at(moved.col, moved.row)
+        val ground = level.lanes[moved.row].ground
+        var landed = if (ground == Ground.STREAM) moved else Player.at(moved.col, moved.row)
+        // A hop sideways onto ice slides one cell further, if there is room.
+        if (ground == Ground.ICE && (move == Move.LEFT || move == Move.RIGHT)) {
+            val slide = if (move == Move.LEFT) -1 else 1
+            landed = Player.at((landed.col + slide).coerceIn(0, Board.COLS - 1), landed.row)
+        }
         if (landed == player) return this
         return copy(player = landed, hops = hops + 1).arrived()
     }
 
-    /** Grass the character reaches is its new checkpoint, and its star, if any, is taken. */
+    /** A safe row the character reaches is its new checkpoint, and its star, if any, is taken. */
     private fun arrived(): World {
         val row = player.row
-        if (level.lanes[row].ground != Ground.GRASS) return this
+        val ground = level.lanes[row].ground
+        if (ground != Ground.GRASS && ground != Ground.ICE) return this
         val star = level.stars[row]
         val gets = star != null && star == player.col && row !in taken
-        return copy(
-            checkpoint = row,
-            stars = if (gets) stars + 1 else stars,
-            taken = if (gets) taken + row else taken,
-        )
+        return copy(checkpoint = row, taken = if (gets) taken + row else taken)
     }
 
     /** Time moves on: a log carries the character; a cart or the water bonks it. */
     private fun advance(): World {
-        val next = copy(tick = tick + 1)
+        val dt = DT * slowing
+        val next = copy(tick = tick + 1, laneTime = laneTime + dt)
         val lane = level.lanes[player.row]
-        val t = next.seconds
+        val t = next.laneTime
         return when (lane.ground) {
-            Ground.ROAD -> if (lane.covers(player.x, t)) next.bonk() else next
+            Ground.ROAD -> {
+                val inset = if (power == Power.NIMBLE) NIMBLE_INSET else 0f
+                if (lane.covers(player.x, t, inset)) next.bonk() else next
+            }
             Ground.STREAM -> {
                 // Carried no further than a hop can go: at the edge she stays on screen until the
-                // log slides out from under her.
+                // log slides out from under her. Gliding, she is carried by nothing.
+                val under = lane.covers(player.x, t)
                 val carried =
-                    (player.x + lane.speed * DT.toFloat()).coerceIn(
-                        Player.HALF,
-                        Board.COLS - Player.HALF,
-                    )
+                    if (!under) player.x
+                    else
+                        (player.x + lane.speed * dt.toFloat()).coerceIn(
+                            Player.HALF,
+                            Board.COLS - Player.HALF,
+                        )
                 val riding = next.copy(player = player.copy(x = carried))
-                if (lane.covers(carried, t)) riding else riding.bonk()
+                when {
+                    lane.covers(carried, t) -> riding.copy(glidingSince = null)
+                    power == Power.GLIDE -> riding.glide()
+                    else -> riding.bonk()
+                }
             }
             Ground.GRASS,
-            Ground.GOAL -> next
+            Ground.ICE,
+            Ground.GOAL -> next.copy(glidingSince = null)
         }
     }
 
+    /** The owl over open water: aloft for a moment, then she must have landed on something. */
+    private fun glide(): World {
+        val since = glidingSince ?: tick
+        return if (tick - since < GLIDE_TICKS) copy(glidingSince = since) else bonk()
+    }
+
     private fun bonk(): World =
-        copy(
-            player = Player.at(Board.START_COL, checkpoint),
-            bonks = bonks + 1,
-            dizzyUntil = tick + DIZZY_TICKS,
-        )
+        when {
+            safe -> this
+            power == Power.LANDS_ON_FEET && saves == 0 ->
+                copy(saves = 1, safeUntil = tick + SAFE_TICKS, glidingSince = null)
+            else ->
+                copy(
+                    player = Player.at(Board.START_COL, checkpoint),
+                    bonks = bonks + 1,
+                    dizzyUntil = tick + DIZZY_TICKS,
+                    glidingSince = null,
+                )
+        }
 
     companion object {
         /** Ticks per second: the simulation's fixed step, independent of the screen's rate. */
@@ -133,28 +188,48 @@ data class World(
          * After a bonk, hops are ignored this long, so a frantic tap does not bonk again at once.
          */
         const val DIZZY_TICKS: Long = 36
+
+        /**
+         * Bonks on one crossing before the movers slow to [HELP], and twice as many to [MORE_HELP].
+         */
+        const val HELP_AFTER: Int = 3
+        const val HELP: Double = 0.85
+        const val MORE_HELP: Double = 0.7
+
+        /** How much shorter each cart is, at each end, for the bunny. */
+        const val NIMBLE_INSET: Float = 0.25f
+
+        /** How long the kitten is safe after landing on her feet: time to hop out of the way. */
+        const val SAFE_TICKS: Long = 90
+
+        /** How long the owl can glide over open water. */
+        const val GLIDE_TICKS: Long = 45
     }
 }
 
 /** What a tick did that the child should hear: one at most, the most important first. */
 enum class Event {
     BONK,
+    SAVED,
     GOAL,
     STAR,
+    GLIDE,
     HOP,
 }
 
 /**
- * The event between [before] and this world, one tick apart on the same level, or null. A hop is
+ * The event between [before] and this world, one tick apart on the same crossing, or null. A hop is
  * one the world counted: riding a log moves her without one, and a sideways hop on a log is one. A
- * new level is no event (its start is not a hop back down the board).
+ * new crossing is no event (its start is not a hop back down the board).
  */
 fun World.eventSince(before: World): Event? =
     when {
-        level.number != before.level.number -> null
+        level != before.level -> null
         bonks > before.bonks -> Event.BONK
+        saves > before.saves -> Event.SAVED
         finished && !before.finished -> Event.GOAL
-        stars > before.stars -> Event.STAR
+        taken.size > before.taken.size -> Event.STAR
+        gliding && !before.gliding -> Event.GLIDE
         hops > before.hops -> Event.HOP
         else -> null
     }

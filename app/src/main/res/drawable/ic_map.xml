@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Back to the map: a folded map with a dashed path and a red pin. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:fillColor="#FFC8E6C9" android:strokeColor="#FF5D4037" android:strokeWidth="2"
+        android:strokeLineJoin="round"
+        android:pathData="M6,10 L17,6 L31,10 L42,6 L42,38 L31,42 L17,38 L6,42 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FF5D4037" android:strokeWidth="1.5"
+        android:pathData="M17,6 L17,38 M31,10 L31,42" />
+    <path android:fillColor="#FF8D6E63"
+        android:pathData="M10,34 h3 v2 h-3 Z M16,31 h3 v2 h-3 Z M22,28 h3 v2 h-3 Z M28,25 h3 v2 h-3 Z" />
+    <path android:fillColor="#FFE53935" android:strokeColor="#FF5D4037" android:strokeWidth="1"
+        android:pathData="M34,24 C30,19 30,13 34,13 C38,13 38,19 34,24 Z" />
+</vector>

@@ -1,0 +1,1 @@
+sed -i 's/LandProgress(maxOf(now.done, level.crossing), bits)/LandProgress(level.crossing, bits)/' core/src/main/kotlin/org/odclcslkrpb5k/crossing/core/Progress.kt

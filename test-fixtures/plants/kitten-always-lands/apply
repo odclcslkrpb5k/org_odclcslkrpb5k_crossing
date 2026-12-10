@@ -1,0 +1,1 @@
+sed -i 's/power == Power.LANDS_ON_FEET \&\& saves == 0 ->/power == Power.LANDS_ON_FEET ->/' core/src/main/kotlin/org/odclcslkrpb5k/crossing/core/World.kt

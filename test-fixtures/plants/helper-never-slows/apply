@@ -1,0 +1,1 @@
+sed -i 's/const val HELP: Double = 0.85/const val HELP: Double = 1.0/' core/src/main/kotlin/org/odclcslkrpb5k/crossing/core/World.kt
