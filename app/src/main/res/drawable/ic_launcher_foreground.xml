@@ -5,6 +5,27 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#FFB04BE0"
-        android:pathData="M54,30 L60,47 L78,47 L63,58 L69,76 L54,65 L39,76 L45,58 L30,47 L48,47 Z" />
+        android:fillColor="#FFFDD835"
+        android:pathData="M60.5,30h3.25v3.25h-3.25zM57.25,33.25h6.5v3.25h-6.5z" />
+    <path
+        android:fillColor="#FFF06292"
+        android:pathData="M37.75,36.5h6.5v3.25h-6.5zM34.5,39.75h6.5v3.25h-6.5zM34.5,43h3.25v3.25h-3.25zM31.25,46.25h6.5v3.25h-6.5zM31.25,49.5h3.25v3.25h-3.25zM31.25,52.75h3.25v3.25h-3.25zM34.5,65.75h3.25v3.25h-3.25zM31.25,69h6.5v3.25h-6.5zM34.5,72.25h3.25v3.25h-3.25z" />
+    <path
+        android:fillColor="#FF9575CD"
+        android:pathData="M44.25,36.5h3.25v3.25h-3.25zM41,39.75h6.5v3.25h-6.5zM37.75,43h6.5v3.25h-6.5zM37.75,46.25h3.25v3.25h-3.25zM34.5,49.5h3.25v3.25h-3.25z" />
+    <path
+        android:fillColor="#FF4527A0"
+        android:pathData="M54,36.5h3.25v3.25h-3.25zM63.75,36.5h3.25v3.25h-3.25zM47.5,39.75h6.5v3.25h-6.5zM67,39.75h3.25v3.25h-3.25zM47.5,43h3.25v3.25h-3.25zM70.25,43h3.25v3.25h-3.25zM47.5,46.25h3.25v3.25h-3.25zM73.5,46.25h3.25v3.25h-3.25zM47.5,49.5h3.25v3.25h-3.25zM73.5,49.5h3.25v3.25h-3.25zM47.5,52.75h3.25v3.25h-3.25zM60.5,52.75h13v3.25h-13zM44.25,56h3.25v3.25h-3.25zM60.5,56h3.25v3.25h-3.25zM41,59.25h3.25v3.25h-3.25zM63.75,59.25h3.25v3.25h-3.25zM37.75,62.5h3.25v3.25h-3.25zM67,62.5h3.25v3.25h-3.25zM37.75,65.75h3.25v3.25h-3.25zM67,65.75h3.25v3.25h-3.25zM37.75,69h3.25v3.25h-3.25zM47.5,69h13v3.25h-13zM67,69h3.25v3.25h-3.25zM41,72.25h3.25v3.25h-3.25zM47.5,72.25h3.25v3.25h-3.25zM57.25,72.25h3.25v3.25h-3.25z" />
+    <path
+        android:fillColor="#FF4527A0"
+        android:pathData="M63.75,72.25h3.25v3.25h-3.25zM41,75.5h3.25v3.25h-3.25zM47.5,75.5h3.25v3.25h-3.25zM57.25,75.5h3.25v3.25h-3.25zM63.75,75.5h3.25v3.25h-3.25zM41,78.75h9.75v3.25h-9.75zM57.25,78.75h9.75v3.25h-9.75z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M57.25,36.5h6.5v3.25h-6.5zM54,39.75h13v3.25h-13zM50.75,43h9.75v3.25h-9.75zM63.75,43h6.5v3.25h-6.5zM50.75,46.25h22.75v3.25h-22.75zM50.75,49.5h16.25v3.25h-16.25zM70.25,49.5h3.25v3.25h-3.25zM50.75,52.75h9.75v3.25h-9.75zM47.5,56h13v3.25h-13zM44.25,59.25h19.5v3.25h-19.5zM41,62.5h26v3.25h-26zM41,65.75h26v3.25h-26zM41,69h6.5v3.25h-6.5zM60.5,69h6.5v3.25h-6.5zM44.25,72.25h3.25v3.25h-3.25zM60.5,72.25h3.25v3.25h-3.25zM44.25,75.5h3.25v3.25h-3.25zM60.5,75.5h3.25v3.25h-3.25z" />
+    <path
+        android:fillColor="#FF3E2723"
+        android:pathData="M60.5,43h3.25v3.25h-3.25z" />
+    <path
+        android:fillColor="#FFF8BBD0"
+        android:pathData="M67,49.5h3.25v3.25h-3.25z" />
 </vector>
